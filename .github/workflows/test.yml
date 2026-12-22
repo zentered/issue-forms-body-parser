@@ -2,18 +2,34 @@ name: Test
 
 on:
   pull_request:
-    branches:
-      - '**'
-      - '!main'
-  push:
-    branches:
-      - '**'
-      - '!main'
 
 permissions:
   contents: read
 
 jobs:
+  # Runs the same toolchain and check as the publish job in publish.yml. A PR
+  # that changes a build dependency fails here instead of on main.
+  build-output:
+    name: Build output is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+      # Keep in sync with publish.yml.
+      - run: npm install -g npm@12.0.2
+      - run: npm ci
+      - run: npm run build
+      - name: Check action/ and pkg/ are up to date
+        run: |
+          if [ -n "$(git status --porcelain -- action pkg)" ]; then
+            git status --short -- action pkg
+            echo "action/ or pkg/ is stale. Run 'npm run build' and commit the result."
+            exit 1
+          fi
+
   test:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -32,18 +48,6 @@ jobs:
       - run: npm test
         env:
           GITHUB_REPOSITORY: zentered/issue-forms-body-parser-test
-
-      - run: npm run build
-        if: matrix.node == 24
-
-      - name: Check action/ and pkg/ are up to date
-        if: matrix.node == 24
-        run: |
-          if [ -n "$(git status --porcelain -- action pkg)" ]; then
-            git status --short -- action pkg
-            echo "action/ or pkg/ is stale. Run 'npm run build' and commit the result."
-            exit 1
-          fi
 
       - name: Read an issue content
         id: read_issue
